@@ -376,6 +376,11 @@ type Options struct {
 	// Name is a unique identifier for this pool, used in metrics.
 	// Format: addr_uniqueID (e.g., "localhost:6379_a1b2c3d4")
 	Name string
+
+	// HealthChecker is an optional custom health checker for connections.
+	// If set, it will be called during isHealthyConn to perform additional
+	// application-level checks (e.g. Redis PING) beyond the basic TCP check.
+	HealthChecker ConnectionHealthChecker
 }
 
 type lastDialErrorWrap struct {
@@ -1701,6 +1706,16 @@ func (p *ConnPool) isHealthyConn(cn *Conn, nowNs int64) bool {
 		}
 		// Connection failed health check
 		return false
+	}
+
+	// Perform custom health check if configured.
+	if p.cfg.HealthChecker != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if !p.cfg.HealthChecker.Check(ctx, cn) {
+			return false
+		}
 	}
 
 	// Only update UsedAt if connection is healthy (avoids unnecessary atomic store)
